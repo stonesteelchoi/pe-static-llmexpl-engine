@@ -268,3 +268,9 @@ val 4,000, 시드 42)로 한 번 학습한 값입니다. 시드 하나, 한 번�
 ```powershell
 .\.venv\Scripts\python.exe tools\record_usage.py --model models/v0
 ```
+
+## 라이선스
+
+코드는 [MIT](LICENSE) 라이선스입니다. 의존 패키지(NumPy, LightGBM, pefile, scikit-learn)의 라이선스는
+각 프로젝트를 따릅니다. 학습에 쓴 데이터셋과 거기서 나온 것(특징 행렬, 학습된 모델)은 이 저장소에
+들어 있지 않으며 이 라이선스의 대상이 아닙니다.

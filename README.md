@@ -10,9 +10,8 @@ Windows 실행 파일(PE)을 **실행하지 않고** 읽어서 정상/악성을 
 
 ![사용 예시](docs/usage.gif)
 
-위 그림은 화면을 찍은 것이 아니라, 세 명령을 실제로 실행해 받은 출력을 터미널 모양으로 그린
-것입니다([`tools/record_usage.py`](tools/record_usage.py)). 출력 글자는 그대로이고 타자 속도와
-멈춤 시간만 정했습니다.
+※ 실행한 파일 ([`tools/record_usage.py`](tools/record_usage.py))
+
 
 ## 무엇을 하는가
 

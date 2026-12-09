@@ -1,7 +1,12 @@
-# pe-static-engine
+# pe-static-llmexpl-engine
 
 Windows 실행 파일(PE)을 **실행하지 않고** 읽어서 정상/악성을 가르고, 왜 그렇게 봤는지를
 근거와 함께 내놓는 작은 엔진입니다.
+
+> **이름의 `llmexpl` 에 대해.** 이 엔진이 내는 판정·근거·증거를 받아 LLM 이 설명 글을 쓰는 층을
+> 붙일 계획이라는 뜻입니다. **지금 버전에는 LLM 이 들어 있지 않습니다.** 판정은 LightGBM 이 하고,
+> 보고서 글은 정해진 틀에 값을 채워 만듭니다. 패키지 이름(`pe_engine`)과 보고서에 찍히는 엔진
+> 이름(`pe-static-engine`)은 그대로입니다.
 
 ![사용 예시](docs/usage.gif)
 

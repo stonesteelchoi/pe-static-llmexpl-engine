@@ -4,6 +4,10 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 
+# 논문 PDF 는 재배포 조건을 확인한 것만 올린다 (paper/README.md)
+paper/*.pdf
+!paper/01_VIMAR_vision-language-malware-analysis_2026.pdf
+
 # 표본에서 나온 것은 올리지 않는다: 특징 행렬, 학습된 모델, 개별 파일 보고서
 data/
 models/

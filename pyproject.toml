@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pe-static-engine"
+version = "0.1.0"
+description = "PE 정적 특징 + LightGBM + TreeSHAP 기반 악성코드 탐지·설명 엔진"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.0",
+    "lightgbm>=4.0",
+    "pefile>=2023.2.7",
+    "scikit-learn>=1.4",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+docs = ["pillow>=10"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+addopts = "-q -p no:cacheprovider"
+testpaths = ["tests"]

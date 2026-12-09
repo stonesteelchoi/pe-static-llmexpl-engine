@@ -9,6 +9,9 @@
 
 모든 항목은 근거 위치(임포트 항목 또는 파일 오프셋)를 달고 있다. 근거가 없는 주장은
 만들지 않는다. 증거는 "이런 기능을 가졌다"는 뜻이지 "악성이다"는 뜻이 아니다.
+
+여기서 만드는 문장(text)에 들어가는 섹션 이름은 코드 표기로 감싼다. 임포트 이름,
+문자열, IoC 값은 원래 값 그대로 돌려주고, 글 보고서를 만들 때 report.py 가 감싼다.
 """
 from __future__ import annotations
 
@@ -18,6 +21,7 @@ from urllib.parse import urlsplit
 
 from .features import Analysis
 from .knowledge import API_RULES, BEHAVIORS, BENIGN_HOST_SUFFIXES, PACKER_SECTIONS, TECHNIQUES, norm_api
+from .textsafe import code
 
 _HOST_RE = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$")
 
@@ -50,13 +54,13 @@ def collect_behaviors(an: Analysis) -> list[dict]:
     for s in an.sections:
         if s["name"].lower() in PACKER_SECTIONS:
             add("packing", f"sec:{s['name']}", 4, {"type": "structure", "weight": 4,
-                "text": f"패커가 쓰는 섹션 이름 {s['name']!r} (파일 오프셋 {s['raw_offset']})"})
+                "text": f"패커가 쓰는 섹션 이름 {code(s['name'])} (파일 오프셋 {s['raw_offset']})"})
         if s["exec"] and s["entropy"] > 7.2 and s["raw_size"] >= 4096:
             add("packing", f"ent:{s['name']}", 2, {"type": "structure", "weight": 2,
-                "text": f"실행 섹션 {s['name']!r} 의 엔트로피 {s['entropy']:.2f} (7.2 초과)"})
+                "text": f"실행 섹션 {code(s['name'])} 의 엔트로피 {s['entropy']:.2f} (7.2 초과)"})
         if s["exec"] and s["raw_size"] == 0 and s["vsize"] > 0:
             add("packing", f"stub:{s['name']}", 2, {"type": "structure", "weight": 2,
-                "text": f"실행 섹션 {s['name']!r} 이 파일에는 0바이트, 메모리에는 {s['vsize']}바이트"})
+                "text": f"실행 섹션 {code(s['name'])} 이 파일에는 0바이트, 메모리에는 {s['vsize']}바이트"})
     if an.pe_ok and 0 < len(an.imports) <= 5 and not an.info.get("is_dotnet"):
         add("packing", "few-imports", 2, {"type": "structure", "weight": 2,
             "text": f"임포트 함수가 {len(an.imports)}개뿐"})
@@ -86,17 +90,17 @@ def collect_anomalies(an: Analysis) -> list[dict]:
     secs = an.sections
     for s in secs:
         if s["exec"] and s["write"]:
-            out.append({"code": "rwx_section", "text": f"섹션 {s['name']!r} 이 쓰기와 실행을 함께 허용한다"})
+            out.append({"code": "rwx_section", "text": f"섹션 {code(s['name'])} 이 쓰기와 실행을 함께 허용한다"})
         if s["truncated"]:
-            out.append({"code": "truncated_section", "text": f"섹션 {s['name']!r} 이 파일 끝을 넘어간다"})
+            out.append({"code": "truncated_section", "text": f"섹션 {code(s['name'])} 이 파일 끝을 넘어간다"})
     ep_sec = next((s for s in secs if s["has_ep"]), None)
     if ep_sec is None and an.info.get("entry_point_rva"):
         out.append({"code": "entry_outside", "text": "진입점이 어느 섹션에도 속하지 않는다"})
     elif ep_sec is not None:
         if not ep_sec["exec"]:
-            out.append({"code": "entry_not_exec", "text": f"진입점이 실행 권한 없는 섹션 {ep_sec['name']!r} 에 있다"})
+            out.append({"code": "entry_not_exec", "text": f"진입점이 실행 권한 없는 섹션 {code(ep_sec['name'])} 에 있다"})
         if len(secs) > 1 and ep_sec is secs[-1]:
-            out.append({"code": "entry_last_section", "text": f"진입점이 마지막 섹션 {ep_sec['name']!r} 에 있다"})
+            out.append({"code": "entry_last_section", "text": f"진입점이 마지막 섹션 {code(ep_sec['name'])} 에 있다"})
     ov = an.info.get("overlay_size") or 0
     if ov and ov > 0.5 * an.size and not an.info.get("certificate_bytes"):
         out.append({"code": "large_overlay",

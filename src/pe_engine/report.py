@@ -4,6 +4,9 @@
   1) 모델이 본 근거: TreeSHAP 기여도. 모델이 실제로 계산에 쓴 값이다.
   2) 파일에서 확인되는 증거: 임포트·문자열·구조. 모델과 무관하게 파일에 있는 사실이다.
 글은 정해진 틀에 값을 채워 만든다. 생성 모델을 쓰지 않으므로 없는 내용을 지어내지 않는다.
+
+파일에서 나온 값(파일 이름, 임포트, 문자열, IoC, 해석 오류 글)은 글 보고서에서 코드
+표기로 감싸고 URL 은 무력화해 적는다(textsafe.py). JSON 에는 원래 값을 둔다.
 """
 from __future__ import annotations
 
@@ -17,6 +20,7 @@ from .evidence import collect
 from .features import analyze, group_of
 from .knowledge import BEHAVIORS
 from .model import Engine
+from .textsafe import code, defang, defang_schemes
 
 GROUP_LABELS = {
     "gen": "파일·헤더 일반", "sec": "섹션 구조", "imp": "임포트", "str": "문자열",
@@ -110,7 +114,7 @@ def build(path: Path, engine: Engine) -> dict:
     }
     if not an.pe_ok:
         rep["verdict"] = {"label": "판정 불가", "score": None,
-                          "reason": f"PE 파일로 해석되지 않아 점수를 내지 않는다 ({an.error})"}
+                          "reason": "PE 파일로 해석되지 않아 점수를 내지 않는다", "detail": an.error}
     else:
         contrib, base = engine.contributions(an.vector)
         score = engine.score(an.vector)
@@ -141,19 +145,19 @@ def render(rep: dict) -> str:
     f, v = rep["file"], rep["verdict"]
     lines = [
         "# PE 정적 분석 보고서",
-        f"- 파일: {f['name']} ({f['size']:,} 바이트" + (f", {f['pe_kind']}" if f.get("pe_kind") else "") + ")",
+        f"- 파일: {code(f['name'])} ({f['size']:,} 바이트" + (f", {f['pe_kind']}" if f.get("pe_kind") else "") + ")",
         f"- SHA-256: {f['sha256']}",
         f"- 엔진: {rep['engine']['name']} {rep['engine']['version']}, 모델 {rep['engine']['model_variant']}",
         "", "## 판정",
     ]
     if v["score"] is None:
-        lines.append(f"**{v['label']}**: {v['reason']}")
+        lines.append(f"**{v['label']}**: {v['reason']}" + (f" ({code(v['detail'])})" if v.get("detail") else ""))
     else:
         t = v["thresholds"]
         lines.append(f"**{v['label']}** (악성 점수 {v['score']:.3f}; {t['malicious_at_or_above']:.3f} 이상이면 악성 의심, "
                      f"{t['benign_at_or_below']:.3f} 이하면 정상 추정)")
         if v.get("warning"):
-            lines.append(f"- 주의: {v['warning']}")
+            lines.append(f"- 주의: {code(v['warning'])}")
         r = rep["reasoning"]
         lines += ["", "## 모델이 본 근거 (TreeSHAP, 로그 오즈)", "악성 쪽으로 민 특징:"]
         lines += [f"- {i['contribution']:+.2f}  {i['label']}" + (f" = {_fmt(i['value'])}" if i["value"] is not None else "")
@@ -175,7 +179,11 @@ def render(rep: dict) -> str:
             lines.append(f"{c['status']}: {c['reason']}")
     lines += ["", "## 파일에서 확인되는 행위 증거"]
     def short(s: dict) -> str:
-        return s.get("function") or s.get("value", "")[:60] or s.get("text", "")
+        if s.get("function"):
+            return code(s["function"])
+        if s.get("value"):
+            return code(defang_schemes(s["value"][:60]))
+        return s.get("text", "")   # evidence.py 가 만든 문장. 안의 이름은 이미 감싸져 있다
 
     weak = [b for b in rep["behaviors"] if b["strength"] == "약함"]
     for b in rep["behaviors"]:
@@ -185,9 +193,10 @@ def render(rep: dict) -> str:
         lines.append(f"- [{b['strength']}] {b['label']} ({techs})")
         for s in b["support"][:6]:
             if s["type"] == "import":
-                lines.append(f"    - 임포트 {s['dll']}!{s['function']}")
+                lines.append(f"    - 임포트 {code(s['dll'] + '!' + s['function'])}")
             elif s["type"] == "string":
-                lines.append(f"    - 문자열 (오프셋 {s['offset']}, {s['occurrences']}곳): {s['value'][:100]}")
+                lines.append(f"    - 문자열 (오프셋 {s['offset']}, {s['occurrences']}곳): "
+                             f"{code(defang_schemes(s['value'][:100]))}")
             else:
                 lines.append(f"    - {s['text']}")
         if b["caution"]:
@@ -202,7 +211,7 @@ def render(rep: dict) -> str:
     lines += ["", "## 구조 이상"]
     lines += [f"- {a['text']}" for a in rep["anomalies"]] or ["- 없음"]
     lines += ["", "## IoC 후보"]
-    lines += [f"- [{i['status']}] {i['kind']} {i['value'][:120]} (오프셋 {i['offset']}, {i['note']})"
+    lines += [f"- [{i['status']}] {i['kind']} {code(defang(i['kind'], i['value'][:120]))} (오프셋 {i['offset']}, {i['note']})"
               for i in rep["iocs"]] or ["- 없음"]
     lines += ["", "## 한계"] + [f"- {x}" for x in rep["limits"]]
     return "\n".join(lines) + "\n"

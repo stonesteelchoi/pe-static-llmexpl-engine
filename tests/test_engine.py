@@ -1,11 +1,14 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from pe_engine.evidence import collect, validate_ioc
-from pe_engine.features import FEATURE_NAMES, N_FEATURES, analyze
+from pe_engine.evidence import collect, collect_anomalies, validate_ioc
+from pe_engine.features import FEATURE_NAMES, N_FEATURES, Analysis, analyze
 from pe_engine.knowledge import API_RULES, BEHAVIORS, STRING_RULES, TECHNIQUES, norm_api
+from pe_engine.report import build, render
+from pe_engine.textsafe import code, defang
 
 NOTEPAD = Path(r"C:\Windows\System32\notepad.exe")
 
@@ -84,3 +87,113 @@ def test_real_pe_is_parsed():
     assert abs(sum(v[f"byte.hist_{i:02x}"] for i in range(256)) - 1) < 1e-4
     assert abs(sum(v[n] for n in FEATURE_NAMES if n.startswith("bent.")) - 1) < 1e-4
     assert isinstance(collect(an)["behaviors"], list)
+
+
+# ---- 파일에서 나온 값이 글 보고서에서 Markdown 으로 해석되지 않는가
+
+def _outside_code_spans(text: str) -> str:
+    """코드 표기 밖에 남는 글자만 돌려준다(CommonMark 규칙: 같은 길이의 백틱 줄이 닫는다)."""
+    out = []
+    for line in text.splitlines():
+        i = 0
+        while i < len(line):
+            if line[i] != "`":
+                out.append(line[i])
+                i += 1
+                continue
+            j = i
+            while j < len(line) and line[j] == "`":
+                j += 1
+            n, k, close = j - i, j, -1
+            while k < len(line):
+                if line[k] != "`":
+                    k += 1
+                    continue
+                e = k
+                while e < len(line) and line[e] == "`":
+                    e += 1
+                if e - k == n:
+                    close = e
+                    break
+                k = e
+            if close < 0:          # 닫는 줄이 없으면 백틱은 그냥 글자다
+                out.append(line[i:j])
+                i = j
+            else:
+                i = close
+        out.append("\n")
+    return "".join(out)
+
+
+def test_outside_code_spans_helper():
+    assert _outside_code_spans("a `b` c ``d`e`` f") == "a  c  f\n"
+    assert _outside_code_spans("a `b c") == "a `b c\n"
+
+
+def test_code_span_cannot_be_closed_from_inside():
+    assert code("abc") == "`abc`"
+    assert code("a`b") == "``a`b``"
+    assert code("`x`") == "`` `x` ``"
+    assert code("a``b`") == "``` a``b` ```"
+    assert code("a\x1b[31mb\u202ec\nd") == "`a\\x1b[31mb\\u202ec\\x0ad`"
+    for hostile in ("`", "``", "x`y``z```", "![a](b)", "<script>", " lead", "한글 이름"):
+        assert _outside_code_spans("앞 " + code(hostile) + " 뒤") == "앞  뒤\n"
+
+
+def test_defang():
+    assert defang("url", "http://a.example.com/x.png?u=https://b.example") == "hxxp://a[.]example[.]com/x.png?u=hxxps://b.example"
+    assert defang("url", "FTP://user@h.example/") == "fxp://user[@]h[.]example/"
+    assert defang("ipv4", "203.0.113.7") == "203[.]0[.]113[.]7"
+    assert defang("email", "a.b@example.com") == "a.b[@]example[.]com"
+    assert "http://" not in defang("registry", "see http://x.example")
+
+
+def test_file_strings_cannot_inject_markdown_into_the_report(tmp_path):
+    path = tmp_path / "n`![f](x)<b>.txt".replace("<", "(").replace(">", ")")   # Windows 가 허용하는 글자만
+    path.write_bytes(b"plain text, not a program\x00"
+                     b"cmd /c echo ![x](http://collector.example.invalid/p.png) `y` ``z``\x00"
+                     b"<img src=http://collector.example.invalid/q>\x00"
+                     b"http://update.example.invalid/a?b=1)](http://collector.example.invalid/r\x00")
+    rep = build(path, SimpleNamespace(variant="stub"))     # PE 가 아니면 모델을 쓰지 않는다
+    assert rep["verdict"]["label"] == "판정 불가" and rep["verdict"]["detail"]
+    assert any(i["value"].startswith("http://collector.example.invalid") for i in rep["iocs"])   # JSON 은 원래 값
+    text = render(rep)
+    assert "hxxp://collector[.]example[.]invalid/p.png" in text
+    assert "http://" not in text
+    outside = _outside_code_spans(text)
+    for needle in ("collector", "update.example", "![", "](", "<img", "echo"):
+        assert needle not in outside, needle
+
+
+def test_hostile_names_are_quoted_in_the_rendered_report():
+    rep = {
+        "engine": {"name": "pe-static-engine", "version": "0", "model_variant": "stub"},
+        "file": {"name": "invoice\u202etxt.exe", "size": 1, "sha256": "0" * 64},
+        "verdict": {"label": "판정 불가", "score": None, "reason": "이유", "detail": "<b>bold</b> [a](b)"},
+        "behaviors": [
+            {"behavior": "regmod", "label": "레지스트리 수정", "strength": "보통", "weight_sum": 3, "caution": "",
+             "techniques": [{"id": "T1112", "name": "Modify Registry"}],
+             "support": [{"type": "import", "dll": "[a](b).dll", "function": "<script>", "weight": 3}]},
+            {"behavior": "exec", "label": "다른 프로그램 실행", "strength": "약함", "weight_sum": 1, "caution": "",
+             "techniques": [{"id": "T1106", "name": "Native API"}],
+             "support": [{"type": "import", "dll": "k.dll", "function": "![i](u)", "weight": 1}]},
+        ],
+        "anomalies": [],
+        "iocs": [{"kind": "url", "value": "http://h.example.invalid/`x`", "offset": 1, "status": "verified", "note": "설명"}],
+        "limits": [],
+    }
+    text = render(rep)
+    assert "\u202e" not in text and "\\u202e" in text
+    outside = _outside_code_spans(text)
+    for needle in ("<script>", "<b>", "[a](b)", "![i](u)", "h.example", "h[.]example"):
+        assert needle not in outside, needle
+
+
+def test_section_names_are_quoted_in_evidence_text():
+    sec = {"name": "<a>`![", "raw_offset": 0, "raw_size": 16, "vaddr": 4096, "vsize": 16, "entropy": 0.0,
+           "exec": True, "write": True, "rsrc": False, "truncated": True, "has_ep": True}
+    other = dict(sec, name=".text", write=False, truncated=False, has_ep=False)
+    an = Analysis(size=64, pe_ok=True, sections=[other, sec], info={"entry_point_rva": 4096})
+    texts = [a["text"] for a in collect_anomalies(an)]
+    assert len(texts) == 3 and all("<a>" in t for t in texts)
+    assert "<a>" not in _outside_code_spans("\n".join(texts))
